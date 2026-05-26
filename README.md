@@ -1,40 +1,94 @@
-# Agente de IA Local — Assistente de Roteirização e Conteúdo
+# Agente de Edição Local
 
-Sistema de assistência para roteirização, validação e organização de conteúdo institucional. Roda 100% off-line, sem envio de dados para APIs externas — adequado para ambientes com restrições de sigilo e conformidade LGPD.
+Pipeline completo de **edição assistida por IA rodando 100% local** — sem jamais tocar dados sensíveis na nuvem.
 
-## Como funciona
+---
 
-1. **Entrada**: transcrição de reunião, entrevista ou brainstorm (texto puro)
-2. **Processamento**: modelo local via Ollama (Hermes) ou LM Studio (Qwen)
-3. **Saída**: roteiro estruturado, resumo executivo, validação de clareza
+## O que faz
 
-## Módulos
+1. **Recebe** transcrição Whisper (JSON) ou mapa de montagem pronto
+2. **Extrai cortes** com LLM local (Ollama) — identifica speakers, inserts, overlays
+3. **Valida** com segundo LLM local — score 0-100, issues e sugestões
+4. **Classifica** automaticamente: APROVADO / APROVADO_REVISAR / REJEITADO
+5. **Exporta** para DaVinci Resolve via **EDL** e **OTIO** com múltiplas tracks
 
-- **Roteirização**: transforma brainstorming em roteiro de vídeo institucional
-- **Validação**: verifica clareza, tom institucional e adequação ao público
-- **Organização**: exporta para formato Notion, Markdown ou EDL (DaVinci Resolve)
+---
 
-## Uso rápido
+## Componentes
+
+| Arquivo | Função |
+|---------|--------|
+| `orchestrator.py` | Orquestrador: extrai → valida → classifica → exporta. Watchdog, batch, cron |
+| `transcription_extractor.py` | Extrai mapa de montagem de transcrição via Ollama |
+| `validator.py` | Valida mapas de montagem (score + issues) via LLM local |
+| `export_mapper.py` | Exporta mapas para EDL+OTIO multi-track (V1/V3/V4/V5) |
+
+## Requisitos
+
+- Python 3.11+
+- Ollama ou LM Studio rodando localmente
+- OpenTimelineIO (opcional, pip install opentimelineio)
+- watchdog (opcional, para modo watch)
 
 ```bash
-# Roteirização
-python roteirizador.py transcricao.txt --tom institucional
-
-# Validação
-python validador.py roteiro.json --score-minimo 75
+pip install -r requirements.txt
 ```
 
-## Por que local
+## Uso
 
-- Conteúdo corporativo sensível nunca sai da máquina
-- Sem fila de API, sem rate limit
-- Custo zero — nenhuma dependência de provedores pagos
-- Funciona em rede isolada (air-gapped)
+```bash
+# Modo manual: processar um arquivo específico
+python orchestrator.py --processar entrevista.json
 
-## Stack
+# Modo batch: processar tudo em inputs/
+python orchestrator.py --batch
 
-- Python 3.10+
-- Ollama (modelos locais)
-- LM Studio (alternativa local)
-- Pydantic (validação de schemas)
-- Markdown + EDL export
+# Modo watchdog: monitora pasta em tempo real
+python orchestrator.py --watch
+
+# Modo cron: silencioso, pra agendamento nocturno
+0 2 * * * cd /path/to/repo && python orchestrator.py --cron
+```
+
+## Arquitetura
+
+```
+inputs/
+  entrevista.json          ← coloca aqui
+output/
+  entrevista_mapa.json     ← mapa gerado
+approved/
+  entrevista_mapa.json
+  entrevista_V1.edl        ← EDL track V1 (Resolve)
+  entrevista_V3.edl        ← EDL track V3
+  entrevista_ALL.edl       ← EDL geral
+  entrevista_MULTITRACK.otio ← OpenTimelineIO
+  entrevista_relatorio.txt   ← relatório legível
+rejected/                  ← mapas com score < limiar
+logs/                      ← logs de todas as execuções
+```
+
+## Diferencial: LGPD por Design
+
+- Dois LLMs rodando **em paralelo na máquina local**
+- Nenhuma API externa — zero envio de transcrições/entrevistas para a nuvem
+- EDL e OTIO são formatos abertos — sem vendor lock-in
+- Metadata completa em cada clip: speaker, tipo, fonte, flag "principal"
+
+## Exemplo de fluxo
+
+```bash
+# 1. Gerar transcricao Whisper offline
+whisper input.mp4 --model large-v3 --output_format json
+
+# 2. Colocar no pipeline
+mv input.json repo/inputs/
+python orchestrator.py --batch
+
+# 3. Importar no Resolve
+File → Import → Timeline from EDL…
+```
+
+---
+
+**Stack:** Python, Ollama, OpenTimelineIO, EDL (CMX3600), YAML, watchdog
